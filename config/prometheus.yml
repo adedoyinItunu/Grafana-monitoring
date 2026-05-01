@@ -1,0 +1,35 @@
+# ============================================================================
+# prometheus.yml — scrape config for Week 9 monitoring lab
+# Reference: https://prometheus.io/docs/prometheus/latest/configuration/configuration/
+# ============================================================================
+
+global:
+  scrape_interval: 15s          # how often to scrape every target
+  evaluation_interval: 15s      # how often to evaluate alerting rules
+
+scrape_configs:
+
+  # --------------------------------------------------------------------------
+  # 1) Prometheus monitoring itself
+  # --------------------------------------------------------------------------
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # --------------------------------------------------------------------------
+  # 2) Node Exporter — system metrics from the host
+  # --------------------------------------------------------------------------
+  - job_name: "pay-api-system"
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          app: "pay-api-system"
+
+  # --------------------------------------------------------------------------
+  # 3) The pay-api Flask app — application metrics
+  # --------------------------------------------------------------------------
+  - job_name: "pay-api-app"
+    static_configs:
+      - targets: ["pay-api:5000"]
+        labels:
+          app: "pay-api-app"

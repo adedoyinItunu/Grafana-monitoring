@@ -1,0 +1,117 @@
+# ============================================================================
+# docker-compose.yml — SCA DevOps Bootcamp Week 9 Monitoring Stack
+# ============================================================================
+# Seven services:
+#   1. pay-api           — Flask app instrumented with Prometheus metrics
+#   2. traffic-generator — sends fake traffic to pay-api so we have data
+#   3. node-exporter     — exposes host system metrics
+#   4. prometheus        — metrics database & scraper
+#   5. grafana           — dashboards
+#   6. loki              — log aggregation
+#   7. alloy             — log collector (forwards Docker container logs to Loki)
+# ============================================================================
+
+services:
+
+  # --------------------------------------------------------------------------
+  # The application — instrumented with Prometheus client
+  # --------------------------------------------------------------------------
+  pay-api:
+    build: ./pay-api
+    container_name: pay-api
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
+  # Generates fake traffic to pay-api (so dashboards have data to show)
+  # --------------------------------------------------------------------------
+  traffic-generator:
+    image: alpine/curl:latest
+    container_name: traffic-generator
+    entrypoint: ["/bin/sh", "/scripts/generate-traffic.sh"]
+    volumes:
+      - ./traffic-generator:/scripts:ro
+    depends_on:
+      - pay-api
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
+  # System metrics — CPU, memory, disk, network of the host
+  # --------------------------------------------------------------------------
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: node-exporter
+    ports:
+      - "9100:9100"
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
+  # Prometheus — pulls /metrics every 15s from each target, stores in TSDB
+  # --------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
+  # Grafana — dashboards (port 3000)
+  # --------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana-data:/var/lib/grafana
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
+  # Loki — log aggregation (port 3100)
+  # --------------------------------------------------------------------------
+  loki:
+    image: grafana/loki:latest
+    container_name: loki
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./config/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - loki-data:/loki
+    command: -config.file=/etc/loki/local-config.yaml
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
+  # Alloy — discovers Docker containers, ships their logs to Loki
+  # --------------------------------------------------------------------------
+  alloy:
+    image: grafana/alloy:latest
+    container_name: alloy
+    volumes:
+      - ./config/alloy-config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --server.http.listen-addr=0.0.0.0:12345
+    ports:
+      - "12345:12345"
+    restart: unless-stopped
+
+# ============================================================================
+# Named volumes — persist data across container restarts
+# ============================================================================
+volumes:
+  prometheus-data:
+  grafana-data:
+  loki-data:

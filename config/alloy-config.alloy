@@ -1,0 +1,36 @@
+// ============================================================================
+// alloy-config.alloy — Discover Docker containers, ship logs to Loki
+// References:
+//   https://grafana.com/docs/alloy/latest/reference/components/discovery/discovery.docker/
+//   https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.docker/
+// ============================================================================
+
+// Step 1: Discover all Docker containers via the Docker socket
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// Step 2: Extract the container name as a clean label
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    target_label  = "container"
+    regex         = "/(.*)"           // Docker container names start with /
+  }
+}
+
+// Step 3: Read the logs of every discovered container
+loki.source.docker "containers" {
+  host        = "unix:///var/run/docker.sock"
+  targets     = discovery.relabel.containers.output
+  forward_to  = [loki.write.local.receiver]
+}
+
+// Step 4: Forward the collected logs to Loki
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
